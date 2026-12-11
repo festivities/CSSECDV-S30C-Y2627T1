@@ -65,7 +65,8 @@ C:\Apps\convert-markdown\.venv\Scripts\python.exe test_app.py
 ```
 
 Starts the server on a random port with a temporary database and prints `ALL TESTS PASSED`.
-The manual demo script is [docs/TEST_CASES.md](docs/TEST_CASES.md).
+The manual test cases are [docs/TEST_CASES.md](docs/TEST_CASES.md); the presentation script built on them is
+[docs/LIVE_DEMO.md](docs/LIVE_DEMO.md).
 
 ## Documentation
 
@@ -75,6 +76,7 @@ The manual demo script is [docs/TEST_CASES.md](docs/TEST_CASES.md).
 | `docs/SECURITY_DOCUMENTATION.md` / `.docx` | Canvas deliverable: requirement, vulnerability, impact, security control. |
 | `docs/ACCESS_CONTROL_MATRIX.md` / `.docx` | Canvas deliverable: every feature mapped to every role. |
 | `docs/TEST_CASES.md` / `.docx` | Canvas deliverable: control group, test scenario, expected outcome. |
+| `docs/LIVE_DEMO.md` | The group's live-demo script: setup, every step with expected result and talking points, checklist index, likely questions, troubleshooting. Not a Canvas deliverable (no `.docx`). |
 | `docs/build_docx.py` | Regenerates the `.docx` files from the Markdown sources (needs `python-docx`). |
 
 The Markdown files are the source of truth. After editing them, rebuild the Word documents:

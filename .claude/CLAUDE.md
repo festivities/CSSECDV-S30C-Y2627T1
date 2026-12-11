@@ -8,7 +8,7 @@ The checklist item numbers (2.1.1 … 2.4.7) are the vocabulary used everywhere:
 
 - Done: every checklist item is implemented and the three Canvas deliverables are final (group members filled in).
   A full rubric audit closed the last gaps, and every step in `docs/TEST_CASES.md` was run against a live server.
-- What remains is the group's live demo, run from `docs/TEST_CASES.md` (§1 Setup first).
+- What remains is the group's live demo, presented from `docs/LIVE_DEMO.md` (the `docs/TEST_CASES.md` steps as a script).
 - Treat any further change as a fix, not a feature: smallest diff, gate green, docs updated in the same commit.
 
 ## Grading
@@ -49,6 +49,8 @@ The checklist item numbers (2.1.1 … 2.4.7) are the vocabulary used everywhere:
 - `static/style.css` — only static file. No JavaScript, no inline styles (CSP `default-src 'self'`).
 - `test_app.py` — plain assert script against a temp DB. A new test function must also be added to the `TESTS` list at the bottom.
 - `docs/*.md` — source of truth for the three Canvas deliverables; `docs/*.docx` are generated, never hand-edited.
+- `docs/LIVE_DEMO.md` — the group's presentation script, not a deliverable (no `.docx`). It quotes the app's passwords,
+  messages and commands, and the step IDs of `TEST_CASES.md`.
 
 ## Invariants (do not break; the docs and graders rely on them)
 
@@ -77,9 +79,10 @@ The checklist item numbers (2.1.1 … 2.4.7) are the vocabulary used everywhere:
 
 ## When behaviour changes
 
-Update all of: `docs/SECURITY_DOCUMENTATION.md`, `docs/ACCESS_CONTROL_MATRIX.md`, `docs/TEST_CASES.md`, `README.md`,
-then rebuild the `.docx` files and commit them with the `.md`. Limits, routes and messages are quoted verbatim in those docs.
+Update all of: `docs/SECURITY_DOCUMENTATION.md`, `docs/ACCESS_CONTROL_MATRIX.md`, `docs/TEST_CASES.md`, `docs/LIVE_DEMO.md`,
+`README.md`, then rebuild the `.docx` files and commit them with the `.md`. Limits, routes and messages are quoted verbatim in those docs.
 The matrix must keep a row for every `ROUTES` entry, and every demo step must still match what the live server does.
+In `LIVE_DEMO.md` the ★ steps must still cover every checklist item, and its step IDs and checklist numbers must match `TEST_CASES.md`.
 
 ## Gotchas
 
