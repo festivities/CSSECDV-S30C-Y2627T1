@@ -44,8 +44,8 @@ class Client:
         if method == "POST":
             hdrs.setdefault("Origin", self.base)  # browsers send this on form posts
         data = None
-        if form is not None:
-            data = urllib.parse.urlencode(form).encode()
+        if form is not None:  # a str is sent as an already-encoded body
+            data = (form if isinstance(form, str) else urllib.parse.urlencode(form)).encode()
             hdrs["Content-Type"] = "application/x-www-form-urlencoded"
         if self.sid:
             hdrs["Cookie"] = f"sid={self.sid}"
@@ -121,6 +121,8 @@ def test_public_and_routing(base):
     assert c.request("POST", "/products")[0] == 405
     status, body = c.get("/static/style.css")
     assert status == 200 and "font-family" in body
+    status, _, headers = c.request("DELETE", "/")  # answered by http.server itself
+    assert status == 501 and headers["Content-Security-Policy"] == "default-src 'self'", status
 
 
 def test_login_messages(base):
@@ -139,6 +141,13 @@ def test_lockout(base):
     status, body, _ = c.request("POST", "/login", {"username": "locker_01", "password": STRONG})
     assert status == 400 and LOGIN_FAIL in body, status
     assert db_query("SELECT locked_until FROM users WHERE username = 'locker_01'")[0][0]
+    # re-authentication failures count toward the same lockout
+    c2 = new_customer(base, "locker_02")
+    for _ in range(5):
+        assert c2.post("/password", {"current": "Wrong#Attempt9", "new": NEW1, "confirm": NEW1})[0] == 400
+    status, body, _ = c2.post("/password", {"current": STRONG, "new": NEW1, "confirm": NEW1})
+    assert status == 400 and "Password change failed." in body, status
+    assert db_query("SELECT locked_until FROM users WHERE username = 'locker_02'")[0][0]
 
 
 def test_register_and_home(base):
@@ -157,12 +166,26 @@ def test_roles(base):
     cust = new_customer(base, "shopper_01")
     assert cust.get("/admin/logs")[0] == 403
     assert cust.get("/manage/products")[0] == 403
+    status, _, headers = cust.request("GET", "/register")  # guest-only page
+    assert status == 302 and headers["Location"] == "/", status
     mgr = staff(base, "manager", MANAGER_PW)
     assert mgr.get("/admin/users")[0] == 403
     adm = staff(base, "admin", ADMIN_PW)
     status, body = adm.get("/admin/logs")
     assert status == 200 and "ACCESS" in body
-    assert db_query("SELECT COUNT(*) FROM audit_log WHERE category = 'ACCESS' AND outcome = 'FAILURE'")[0][0] >= 3
+    assert db_query("SELECT COUNT(*) FROM audit_log WHERE category = 'ACCESS' AND outcome = 'FAILURE'")[0][0] >= 4
+    assert adm.get("/admin/logs?date_from=2026-01-01&date_to=2026-01-31")[0] == 200
+    assert adm.get("/admin/logs?date_from=2026-02-30")[0] == 400  # not a calendar date
+    assert adm.get("/admin/logs?date_from=2026-12-31&date_to=2026-01-01")[0] == 400  # reversed range
+    assert mgr.post("/manage/products/new", {"name": "Nul\x00byte", "description": "", "price": "1.00",
+                                             "stock": "1"})[0] == 400  # control characters are rejected
+
+
+def test_encoding(base):
+    body = urllib.parse.urlencode({"username": "enc_probe", "password": STRONG, "confirm": STRONG,
+                                   "sec_question": "0"}) + "&sec_answer=abc%FFdef"
+    assert Client(base).request("POST", "/register", body)[0] == 400  # rejected, not replaced with U+FFFD
+    assert not db_query("SELECT 1 FROM users WHERE username = 'enc_probe'")
 
 
 def test_csrf(base):
@@ -232,10 +255,11 @@ def test_forced_error(base):
 def test_body_limit(base):
     status, _, _ = Client(base).request("POST", "/login", {"username": "x", "password": "y" * 11000})
     assert status == 413, status
+    assert db_query("SELECT 1 FROM audit_log WHERE category = 'VALIDATION' AND detail LIKE 'Request is too large.%'")
 
 
 TESTS = [test_public_and_routing, test_login_messages, test_lockout, test_register_and_home,
-         test_roles, test_csrf, test_orders, test_password_change, test_password_storage,
+         test_roles, test_encoding, test_csrf, test_orders, test_password_change, test_password_storage,
          test_forced_error, test_body_limit]
 
 if __name__ == "__main__":

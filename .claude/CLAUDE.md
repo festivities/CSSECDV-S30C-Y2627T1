@@ -36,6 +36,7 @@ The checklist item numbers (2.1.1 … 2.4.7) are the vocabulary used everywhere:
 - `log()` is the only writer of `audit_log`; `/admin/logs` (admin-only) is the only reader. No route edits or deletes log rows.
 - Errors: clients see generic custom pages; tracebacks go to `data/error.log` only.
 - Roles: `admin` (Website Administrator), `manager` (Product Manager), `customer`. Admin has no product/order access.
+  In `ROUTES`, `guest` = signed-out visitors only (login/register/forgot), `public` = anyone (only the stylesheet).
 
 ## When behaviour changes
 

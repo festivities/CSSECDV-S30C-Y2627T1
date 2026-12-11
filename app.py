@@ -41,7 +41,7 @@ SECURITY_QUESTIONS = [
     "What was the license plate of your family's first car?",
     "What is the full name of your childhood best friend?",
     "What was the street name and number of your first home?",
-    "What was the model of your first mobile phone?",
+    "What is the full name of your oldest cousin?",
 ]
 SEED_ANSWER = "Mrs. Evangelista-Santos"
 SEED_USERS = [
@@ -123,7 +123,11 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 
 class ValidationError(Exception):
-    """Input rejected. The message is shown to the user."""
+    """Input rejected. The message is shown to the user and dispatch() logs it."""
+
+    def __init__(self, msg, status=400):
+        super().__init__(msg)
+        self.status = status
 
 
 class Abort(Exception):
@@ -201,6 +205,8 @@ def verify_secret(secret, stored):
 
 
 DUMMY_HASH = hash_secret("timing-filler-never-matches")
+# ponytail: per-process key, so a decoy question can change after a restart; persist it if that matters.
+DECOY_KEY = secrets.token_bytes(16)
 
 
 # ---------------------------------------------------------------- database
@@ -313,7 +319,9 @@ def load_session(db, token):
 
 def v_str(form, name, min_len, max_len, pattern=None):
     val = form.get(name)
-    if val is None or not min_len <= len(val) <= max_len or (pattern and not matches(pattern, val)):
+    # isprintable() rejects control and format characters: NUL, CR/LF, tabs, bidi overrides.
+    if (val is None or not min_len <= len(val) <= max_len or not val.isprintable()
+            or (pattern and not matches(pattern, val))):
         raise ValidationError(f"Invalid {name}.")
     return val
 
@@ -362,9 +370,22 @@ def v_opt(form, name, pattern):
     return val
 
 
-def parse_fields(text):
+def v_date(form, name):
+    """Optional YYYY-MM-DD filter that must also be a real calendar date."""
+    val = v_opt(form, name, DATE_RE)
     try:
-        raw = urllib.parse.parse_qs(text, keep_blank_values=True, max_num_fields=50)
+        if val:
+            datetime.strptime(val, "%Y-%m-%d")
+    except ValueError:
+        raise ValidationError(f"Invalid {name}.")
+    return val
+
+
+def parse_fields(text):
+    try:  # errors="strict": bad %-encoding is rejected, not silently replaced with U+FFFD
+        raw = urllib.parse.parse_qs(text, keep_blank_values=True, max_num_fields=50, errors="strict")
+    except UnicodeDecodeError:
+        raise ValidationError("Invalid form encoding.")
     except ValueError:
         raise ValidationError("Too many form fields.")
     for name, values in raw.items():
@@ -421,41 +442,45 @@ def find_route(method, path):
 
 
 def authorize(r, roles):
-    """Deny by default. Returns None when allowed, otherwise the finished response."""
-    if "public" in roles:
+    """Deny by default. Returns None when allowed, otherwise the finished response.
+    "guest" is the pseudo-role of a visitor without a session; "public" means anyone."""
+    role = r.session["role"] if r.session else "guest"
+    if "public" in roles or role in roles:
         return None
-    if r.session is None:
+    if role == "guest":
         log(r.db, "ACCESS", "unauthenticated", "FAILURE", r.path, None, r.ip)
         return redirect("/login")
-    if r.session["role"] not in roles:
-        log(r.db, "ACCESS", "role", "FAILURE", f"{r.path} role={r.session['role']}", who(r), r.ip)
-        return error_page(403, DENIED, r.session)
-    return None
+    if "guest" in roles:  # login, registration and reset are for signed-out visitors only
+        log(r.db, "ACCESS", "signed in", "FAILURE", r.path, who(r), r.ip)
+        return redirect("/")
+    log(r.db, "ACCESS", "role", "FAILURE", f"{r.path} role={role}", who(r), r.ip)
+    return error_page(403, DENIED, r.session)
 
 
 def handle(h, r):
-    raw_len = h.headers.get("Content-Length", "0")
-    if not raw_len.isdigit():
-        raise Abort(400, "Invalid request.")
-    if int(raw_len) > MAX_BODY:
-        h.close_connection = True
-        raise Abort(413, "Request is too large.")
-    body = h.rfile.read(int(raw_len))
-    url = urllib.parse.urlsplit(h.path)
-    r.path = url.path
-    r.query = parse_fields(url.query)
-    if body and h.headers.get("Content-Type", "").split(";")[0].strip().lower() == FORM_TYPE:
-        try:
-            r.form = parse_fields(body.decode("utf-8"))
-        except UnicodeDecodeError:
-            raise ValidationError("Invalid form encoding.")
-
     token = cookie_value(h.headers.get("Cookie", ""), "sid")
     try:
         r.session = load_session(r.db, token)
     except Exception:
         log_trace("session load")
         raise Abort(403, DENIED)
+
+    url = urllib.parse.urlsplit(h.path)
+    r.path = url.path
+    r.query = parse_fields(url.query)
+    raw_len = h.headers.get("Content-Length", "0")
+    if not matches(r"\d{1,9}", raw_len):
+        h.close_connection = True  # the unread body must not be parsed as the next request
+        raise ValidationError("Invalid request.")
+    if int(raw_len) > MAX_BODY:
+        h.close_connection = True
+        raise ValidationError("Request is too large.", 413)
+    body = h.rfile.read(int(raw_len))
+    if body and h.headers.get("Content-Type", "").split(";")[0].strip().lower() == FORM_TYPE:
+        try:
+            r.form = parse_fields(body.decode("utf-8"))
+        except UnicodeDecodeError:
+            raise ValidationError("Invalid form encoding.")
 
     args, fn, roles = find_route(r.method, r.path)
     r.args = args
@@ -490,7 +515,7 @@ def dispatch(h, method):
     except Abort as ex:
         result = fail(r, ex.status, str(ex), commit=True)
     except ValidationError as ex:
-        result = fail(r, 400, str(ex), commit=False, audit=("VALIDATION", "validation", f"{ex} {r.path}"))
+        result = fail(r, ex.status, str(ex), commit=False, audit=("VALIDATION", "validation", f"{ex} {r.path}"))
     except Exception as ex:
         log_trace(f"{method} {r.path}")
         result = fail(r, 500, GENERIC_500, commit=False, audit=("ERROR", "exception", type(ex).__name__))
@@ -506,7 +531,7 @@ def send(h, status, body, headers):
     if not any(k == "Content-Type" for k, _ in headers):
         headers.append(("Content-Type", "text/html; charset=utf-8"))
     h.send_response(status)
-    for k, v in headers + [("Content-Length", str(len(data)))] + SECURITY_HEADERS:
+    for k, v in headers + [("Content-Length", str(len(data)))]:
         h.send_header(k, v)
     h.end_headers()
     h.wfile.write(data)
@@ -589,7 +614,7 @@ def static_css(r):
 
 
 def login_form(r):
-    body = f"""<form method="post" action="/login">{csrf_field(r.session)}
+    body = """<form method="post" action="/login">
 <label>Username <input name="username" autocomplete="username" required></label>
 <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
 <button type="submit">Log in</button>
@@ -619,8 +644,6 @@ def login_post(r):
     r.db.execute("UPDATE users SET last_use_at = ?, last_use_ok = ?, last_use_ip = ? WHERE id = ?",
                  (ts(now), int(ok), r.ip, row["id"]))
     if ok:
-        if r.session:
-            r.db.execute("DELETE FROM sessions WHERE token_hash = ?", (r.session["token_hash"],))
         token = secrets.token_urlsafe(32)
         r.db.execute("UPDATE users SET failed_count = 0 WHERE id = ?", (row["id"],))
         r.db.execute("INSERT INTO sessions (token_hash, user_id, csrf, prev_use, last_seen) VALUES (?, ?, ?, ?, ?)",
@@ -635,7 +658,7 @@ def login_post(r):
 
 def register_form(r):
     questions = select("sec_question", [(str(i), q) for i, q in enumerate(SECURITY_QUESTIONS)])
-    body = f"""<form method="post" action="/register">{csrf_field(r.session)}
+    body = f"""<form method="post" action="/register">
 <label>Username <input name="username" required></label>
 <p class="hint">3-30 letters, digits or underscores.</p>
 <label>Password <input name="password" type="password" autocomplete="new-password" required></label>
@@ -663,7 +686,7 @@ def register_post(r):
 
 
 def forgot_form(r):
-    body = f"""<form method="post" action="/forgot">{csrf_field(r.session)}
+    body = """<form method="post" action="/forgot">
 <label>Username <input name="username" required></label>
 <button type="submit">Continue</button>
 </form>"""
@@ -675,11 +698,12 @@ def forgot_post(r):
     row = find_user(r.db, username)
     if row is not None and row["sec_question"] is not None:
         question = SECURITY_QUESTIONS[row["sec_question"]]
-    else:  # decoy: same question for the same unknown name every time
-        question = SECURITY_QUESTIONS[sum(username.casefold().encode()) % len(SECURITY_QUESTIONS)]
+    else:  # decoy: keyed hash, so the same unknown name always gets the same unpredictable question
+        pick = hmac.digest(DECOY_KEY, username.casefold().encode("utf-8"), "sha256")[0]
+        question = SECURITY_QUESTIONS[pick % len(SECURITY_QUESTIONS)]
     body = f"""<p>Security question:</p>
 <p class="question">{e(question)}</p>
-<form method="post" action="/forgot/reset">{csrf_field(r.session)}
+<form method="post" action="/forgot/reset">
 <input type="hidden" name="username" value="{e(username)}">
 <label>Security answer <input name="sec_answer" required></label>
 <label>New password <input name="password" type="password" autocomplete="new-password" required></label>
@@ -746,12 +770,23 @@ def password_form(r):
     return html_resp(r, "Change password", body)
 
 
+def reauthenticate(r, event, field="admin_password", fail_msg="Re-authentication failed."):
+    """2.1.13: re-check the signed-in user's password. Failures count toward the 2.1.8 lockout."""
+    row = find_user_by_id(r.db, r.session["user_id"])
+    if is_locked(row, now_utc()):
+        reason = "account locked"
+    elif verify_secret(r.form.get(field, ""), row["pw_hash"]):
+        r.db.execute("UPDATE users SET failed_count = 0 WHERE id = ?", (row["id"],))
+        return row
+    else:
+        reason = count_failure(r.db, row, "re-auth failed")
+    log(r.db, "AUTH", event, "FAILURE", reason, row["username"], r.ip)
+    raise Abort(400, fail_msg)
+
+
 def password_post(r):
     f = r.form
-    row = find_user_by_id(r.db, r.session["user_id"])
-    if not verify_secret(f.get("current", ""), row["pw_hash"]):
-        log(r.db, "AUTH", "password change", "FAILURE", "re-auth failed", row["username"], r.ip)
-        raise Abort(400, "Password change failed.")
+    row = reauthenticate(r, "password change", "current", "Password change failed.")
     if parse_ts(row["pw_changed_at"]) > now_utc() - timedelta(days=1):
         raise ValidationError("Password was changed less than one day ago.")
     password = v_password(f, "new")
@@ -952,13 +987,6 @@ def manager_order_status(r):
 
 # ---------------------------------------------------------------- admin
 
-def reauth_admin(r, event):
-    row = find_user_by_id(r.db, r.session["user_id"])
-    if not verify_secret(r.form.get("admin_password", ""), row["pw_hash"]):
-        log(r.db, "AUTH", event, "FAILURE", "re-auth failed", who(r), r.ip)
-        raise Abort(400, "Re-authentication failed.")
-
-
 def admin_target(r):
     uid = int(r.args[0])
     row = find_user_by_id(r.db, uid)
@@ -1001,7 +1029,7 @@ def admin_users(r):
 
 
 def admin_user_new(r):
-    reauth_admin(r, "user create")
+    reauthenticate(r, "user create")
     f = r.form
     username = v_str(f, "username", 3, 30, USERNAME_RE)
     role = v_choice(f, "role", ["admin", "manager"])
@@ -1014,7 +1042,7 @@ def admin_user_new(r):
 
 
 def admin_user_role(r):
-    reauth_admin(r, "user role")
+    reauthenticate(r, "user role")
     target = admin_target(r)
     role = v_choice(r.form, "role", ["admin", "manager"])
     r.db.execute("UPDATE users SET role = ? WHERE id = ?", (role, target["id"]))
@@ -1023,7 +1051,7 @@ def admin_user_role(r):
 
 
 def admin_user_delete(r):
-    reauth_admin(r, "user delete")
+    reauthenticate(r, "user delete")
     target = admin_target(r)
     r.db.execute("DELETE FROM users WHERE id = ?", (target["id"],))
     log(r.db, "ADMIN", "user delete", "SUCCESS", f"{target['username']} ({target['role']})", who(r), r.ip)
@@ -1040,8 +1068,10 @@ def admin_logs(r):
     category = v_opt(q, "category", "|".join(LOG_CATEGORIES))
     outcome = v_opt(q, "outcome", "SUCCESS|FAILURE")
     username = v_opt(q, "username", USERNAME_RE)
-    date_from = v_opt(q, "date_from", DATE_RE)
-    date_to = v_opt(q, "date_to", DATE_RE)
+    date_from = v_date(q, "date_from")
+    date_to = v_date(q, "date_to")
+    if date_from and date_to and date_from > date_to:
+        raise ValidationError("Invalid date range.")
     page_no = v_int(q, "page", 1, 100000) if q.get("page") else 1
     rows = r.db.execute(
         "SELECT ts, username, ip, category, event, outcome, detail FROM audit_log "
@@ -1079,6 +1109,7 @@ def admin_logs(r):
 # ---------------------------------------------------------------- routes
 
 PUBLIC = frozenset({"public"})
+GUEST = frozenset({"guest"})  # signed-out visitors only
 ANY_USER = frozenset({"customer", "manager", "admin"})
 SHOPPER = frozenset({"customer", "manager"})
 CUSTOMER = frozenset({"customer"})
@@ -1088,13 +1119,13 @@ ADMIN = frozenset({"admin"})
 # (method, path regex, handler, allowed roles). The only access-control table in the app.
 ROUTES = [
     ("GET", re.compile(r"/static/style\.css"), static_css, PUBLIC),
-    ("GET", re.compile(r"/login"), login_form, PUBLIC),
-    ("POST", re.compile(r"/login"), login_post, PUBLIC),
-    ("GET", re.compile(r"/register"), register_form, PUBLIC),
-    ("POST", re.compile(r"/register"), register_post, PUBLIC),
-    ("GET", re.compile(r"/forgot"), forgot_form, PUBLIC),
-    ("POST", re.compile(r"/forgot"), forgot_post, PUBLIC),
-    ("POST", re.compile(r"/forgot/reset"), reset_post, PUBLIC),
+    ("GET", re.compile(r"/login"), login_form, GUEST),
+    ("POST", re.compile(r"/login"), login_post, GUEST),
+    ("GET", re.compile(r"/register"), register_form, GUEST),
+    ("POST", re.compile(r"/register"), register_post, GUEST),
+    ("GET", re.compile(r"/forgot"), forgot_form, GUEST),
+    ("POST", re.compile(r"/forgot"), forgot_post, GUEST),
+    ("POST", re.compile(r"/forgot/reset"), reset_post, GUEST),
     ("GET", re.compile(r"/"), home, ANY_USER),
     ("POST", re.compile(r"/logout"), logout_post, ANY_USER),
     ("GET", re.compile(r"/password"), password_form, ANY_USER),
@@ -1129,6 +1160,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         dispatch(self, "POST")
+
+    def end_headers(self):  # every response, http.server's own error pages included
+        for k, v in SECURITY_HEADERS:
+            self.send_header(k, v)
+        super().end_headers()
 
     def log_message(self, fmt, *args):  # keep the console quiet
         pass

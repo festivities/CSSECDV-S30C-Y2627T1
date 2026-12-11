@@ -46,13 +46,13 @@ Everyone who is logged in can change their own password. The full mapping is in
 
 | Area | How |
 |---|---|
-| Access control | One `ROUTES` table + `authorize()` inside `dispatch()`; deny by default. |
+| Access control | One `ROUTES` table + `authorize()` inside `dispatch()`; deny by default; login, registration and reset pages are for signed-out visitors only. |
 | Passwords | scrypt (N=2^14, r=8, p=1) with a 16-byte random salt per password; 12–128 chars with upper, lower, digit and special. |
-| Lockout | 5 failed attempts → locked for 15 minutes. |
+| Lockout | 5 failed attempts (login, security answer or re-authentication) → locked for 15 minutes. |
 | Password rules | No re-use of any previous password; minimum age one day; current password required to change. |
 | Reset | Fixed list of high-entropy security questions; answers stored hashed. |
 | Sessions | Random token (SHA-256 stored), `HttpOnly; SameSite=Strict`, 30-minute idle timeout, CSRF token on every POST. |
-| Validation | Allow-list validators that reject (never sanitize); parameterized SQL; HTML-encoded output. |
+| Validation | Validators that reject (never sanitize): printable-only free text, real calendar dates, strict UTF-8 decoding; parameterized SQL; HTML-encoded output. |
 | Errors | Custom 400/403/404/405/413/500 pages; tracebacks only in `data/error.log`. |
 | Logging | `audit_log` table recording successes and failures of auth, access control, validation, data and admin events; admin-only, read-only viewer with filters. |
 
