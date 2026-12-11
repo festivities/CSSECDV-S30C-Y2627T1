@@ -4,7 +4,11 @@
 
 **Application:** SecureShop — a product catalog and ordering web application
 
-**Group Members:** _(fill in before submission)_
+**Group Members:**
+
+- JACELA, EUGO
+- VALLE, JOSE EDGARDO
+- NONO, ALEC MARX GABRIEL
 
 ## 1. System Overview
 
