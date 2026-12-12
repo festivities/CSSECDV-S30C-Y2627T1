@@ -76,8 +76,10 @@ The manual test cases are [docs/TEST_CASES.md](docs/TEST_CASES.md); the presenta
 | `docs/SECURITY_DOCUMENTATION.md` / `.docx` | Canvas deliverable: requirement, vulnerability, impact, security control. |
 | `docs/ACCESS_CONTROL_MATRIX.md` / `.docx` | Canvas deliverable: every feature mapped to every role. |
 | `docs/TEST_CASES.md` / `.docx` | Canvas deliverable: control group, test scenario, expected outcome. |
+| `docs/CHECKLIST.docx` | The course checklist filled in by the group, with screenshots for every item on the last pages. |
 | `docs/LIVE_DEMO.md` | The group's live-demo script: setup, every step with expected result and talking points, checklist index, likely questions, troubleshooting. Not a Canvas deliverable (no `.docx`). |
 | `docs/build_docx.py` | Regenerates the `.docx` files from the Markdown sources (needs `python-docx`). |
+| `docs/build_checklist.py` | Regenerates `docs/CHECKLIST.docx` from its own text and `docs/checklist_screenshots/`. |
 
 The Markdown files are the source of truth. After editing them, rebuild the Word documents:
 

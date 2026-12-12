@@ -8,6 +8,9 @@ The checklist item numbers (2.1.1 … 2.4.7) are the vocabulary used everywhere:
 
 - Done: every checklist item is implemented and the three Canvas deliverables are final (group members filled in).
   A full rubric audit closed the last gaps, and every step in `docs/TEST_CASES.md` was run against a live server.
+- Done: `docs/CHECKLIST.docx`, the course's checklist form filled in by the group (the course allows this). All 29 items
+  are ticked Complete, TOTAL is 58 /58, and the last pages hold at least one screenshot per item. The "Grade" box at the
+  top is left as "/58" on purpose: that one is the instructor's.
 - What remains is the group's live demo, presented from `docs/LIVE_DEMO.md` (the `docs/TEST_CASES.md` steps as a script).
 - Treat any further change as a fix, not a feature: smallest diff, gate green, docs updated in the same commit.
 
@@ -40,6 +43,8 @@ The checklist item numbers (2.1.1 … 2.4.7) are the vocabulary used everywhere:
 - Run: `C:\Apps\convert-markdown\.venv\Scripts\python.exe app.py` → http://127.0.0.1:8000 (`SHOP_PORT`, `SHOP_DB` override).
 - Gate: `C:\Apps\convert-markdown\.venv\Scripts\python.exe test_app.py` must print `ALL TESTS PASSED`.
 - Rebuild Word docs: `C:\Apps\convert-markdown\.venv\Scripts\python.exe docs\build_docx.py`.
+- Rebuild the checklist: `C:\Apps\convert-markdown\.venv\Scripts\python.exe docs\build_checklist.py`
+  (stops if an item has no screenshot or a screenshot is unused).
 - Reset demo state: delete `data/` (git-ignored; holds `shop.db` and `error.log`).
 - Read a spec PDF: `pdftotext -layout "docs/specifications/<name>.pdf" -` in Git Bash (the Read tool cannot render PDFs on this machine).
 
@@ -49,6 +54,9 @@ The checklist item numbers (2.1.1 … 2.4.7) are the vocabulary used everywhere:
 - `static/style.css` — only static file. No JavaScript, no inline styles (CSP `default-src 'self'`).
 - `test_app.py` — plain assert script against a temp DB. A new test function must also be added to the `TESTS` list at the bottom.
 - `docs/*.md` — source of truth for the three Canvas deliverables; `docs/*.docx` are generated, never hand-edited.
+- `docs/build_checklist.py` — the source of `docs/CHECKLIST.docx`: form wording (verbatim from the checklist PDF), group
+  details, date, and a caption for each screenshot. Never hand-edit the `.docx`.
+- `docs/checklist_screenshots/` — `<item>-<letter>.png` evidence, plus `logo.png` (taken from the checklist PDF).
 - `docs/LIVE_DEMO.md` — the group's presentation script, not a deliverable (no `.docx`). It quotes the app's passwords,
   messages and commands, and the step IDs of `TEST_CASES.md`.
 
@@ -82,8 +90,14 @@ The checklist item numbers (2.1.1 … 2.4.7) are the vocabulary used everywhere:
 Update all of: `docs/SECURITY_DOCUMENTATION.md`, `docs/ACCESS_CONTROL_MATRIX.md`, `docs/TEST_CASES.md`, `docs/LIVE_DEMO.md`,
 `README.md`, then rebuild the `.docx` files and commit them with the `.md`. Limits, routes and messages are quoted verbatim in those docs.
 The matrix must keep a row for every `ROUTES` entry, and every demo step must still match what the live server does.
+If a page, message or limit shown in `docs/checklist_screenshots/` changed, retake that screenshot and rebuild `CHECKLIST.docx`.
 In `LIVE_DEMO.md` the ★ steps must still cover every checklist item, and its step IDs and checklist numbers must match `TEST_CASES.md`.
 
 ## Gotchas
 
+- Retaking screenshots: run the server with `SHOP_DB` pointing to a scratch file (keeps `data/` untouched) and drive it with the
+  `charlotte` browser tools at a viewport 1000 px wide. After submitting a form by script, wait for the page to load before the
+  next navigation or screenshot, or the request is cut off. Terminal evidence is real command output saved as text and opened
+  in the same browser.
+- To check a `.docx` visually: export it to PDF with Word (COM), then render the pages with PyMuPDF (both on this machine).
 - Git warns that LF will be replaced by CRLF (`core.autocrlf=true`). Harmless: the index stays LF.
