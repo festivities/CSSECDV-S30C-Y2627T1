@@ -15,25 +15,25 @@ Sections: 1 Before the demo · 2 Who does what · 3 Cheat sheet · 4 Run sheet �
 ### The day before
 
 1. Get the latest code (`git pull`) on the laptop you will present from.
-2. Run the automated checks: `C:\Apps\convert-markdown\.venv\Scripts\python.exe test_app.py` must print `ALL TESTS PASSED`.
+2. Run the automated checks: `python3 test_app.py` must print `ALL TESTS PASSED`.
 3. Rehearse the core path (the ★ steps) once on a fresh database and time it. Rehearse the full run if you can.
-4. In PowerShell, check that `curl.exe --version` prints a version.
+4. In a terminal, check that `python3 --version` prints 3.x and `curl --version` prints a version.
 5. Agree who does what (section 2).
 
-All commands are for PowerShell opened in the project folder (the one with `app.py`). They use the project's Python, `C:\Apps\convert-markdown\.venv\Scripts\python.exe`. On another laptop, replace that path with the laptop's own Python 3 (the app needs only the standard library) and run step 2 there first.
+All commands are for a bash terminal opened in the project folder (the one with `app.py`). They run the laptop's own Python 3 as `python3`; the app needs only the standard library. On Windows, use Git Bash and type `python` wherever this guide says `python3`.
 
 ### 15 minutes before
 
 1. Stop any running copy of the server (Ctrl+C in its terminal).
-2. Delete the `data` folder (in Explorer, or `Remove-Item -Recurse -Force data`). This brings back the seeded accounts and an empty audit log.
+2. Delete the `data` folder (`rm -rf data`). This brings back the seeded accounts and an empty audit log.
 3. Start the server and leave this terminal open:
 
-   ```powershell
-   C:\Apps\convert-markdown\.venv\Scripts\python.exe app.py
+   ```bash
+   python3 app.py
    ```
 
    It prints `SecureShop listening on http://127.0.0.1:8000`.
-4. Open a second PowerShell terminal in the project folder. A-07, E-03, V-08 and E-05 use it.
+4. Open a second terminal in the project folder. A-07, E-03, V-08 and E-05 use it.
 5. **Admin window:** a normal browser window at `http://127.0.0.1:8000`. Log in as `admin` and open **Audit log**. Keep it signed in for the whole demo.
 6. **User window:** a private (incognito) window of the same browser at `http://127.0.0.1:8000`. Every step that does not say "Admin window" happens here. A private window keeps its own cookies, so both windows stay signed in as different users.
 7. Open `app.py` in an editor for "show me the code" questions (section 6 says where everything is).
@@ -162,8 +162,8 @@ Each step has **Do** (the driver), **See** (what the instructor should notice) a
 
 - **Do:** In the second terminal:
 
-  ```powershell
-  C:\Apps\convert-markdown\.venv\Scripts\python.exe -c "import sqlite3;[print(*r) for r in sqlite3.connect('data/shop.db').execute('select username, pw_hash from users')]"
+  ```bash
+  python3 -c "import sqlite3;[print(*r) for r in sqlite3.connect('data/shop.db').execute('select username, pw_hash from users')]"
   ```
 
 - **See:** one line per account in the form `scrypt$<salt>$<hash>`; every salt is different; no plaintext anywhere.
@@ -377,8 +377,8 @@ Each step has **Do** (the driver), **See** (what the instructor should notice) a
 
 - **Do:** In the second terminal:
 
-  ```powershell
-  curl.exe -i http://127.0.0.1:8000/forgot -d "username=abc%FF"
+  ```bash
+  curl -i http://127.0.0.1:8000/forgot -d "username=abc%FF"
   ```
 
 - **See:** `HTTP/1.0 400` and "Invalid form encoding."
@@ -402,23 +402,23 @@ Each step has **Do** (the driver), **See** (what the instructor should notice) a
 
 - **Do:** In the user window, be signed in as `customer` or `manager`. In the second terminal, rename the products table while the server keeps running:
 
-  ```powershell
-  C:\Apps\convert-markdown\.venv\Scripts\python.exe -c "import sqlite3;c=sqlite3.connect('data/shop.db');c.execute('alter table products rename to p2');c.commit()"
+  ```bash
+  python3 -c "import sqlite3;c=sqlite3.connect('data/shop.db');c.execute('alter table products rename to p2');c.commit()"
   ```
 
   Open **Shop** (or **Catalog**). Then show the server's error log:
 
-  ```powershell
-  Get-Content data\error.log
+  ```bash
+  cat data/error.log
   ```
 
   Rename the table back and reload the page:
 
-  ```powershell
-  C:\Apps\convert-markdown\.venv\Scripts\python.exe -c "import sqlite3;c=sqlite3.connect('data/shop.db');c.execute('alter table p2 rename to products');c.commit()"
+  ```bash
+  python3 -c "import sqlite3;c=sqlite3.connect('data/shop.db');c.execute('alter table p2 rename to products');c.commit()"
   ```
 
-- **See:** **Something went wrong**: "Something went wrong. Please try again later." No traceback, SQL or file path. The terminal shows the full traceback (`no such table: products`), which exists only in `data\error.log`. After the rename back, the page works again.
+- **See:** **Something went wrong**: "Something went wrong. Please try again later." No traceback, SQL or file path. The terminal shows the full traceback (`no such table: products`), which exists only in `data/error.log`. After the rename back, the page works again.
 - **Say:** A catch-all in `dispatch()` turns any unexpected exception into the generic 500 page. The traceback goes only to `data/error.log` on the server, which no address serves, and the audit log records just the exception's class name (L-08). Do not restart the server in between: startup would create a new, empty products table.
 
 #### E-04 — 2.4.1 no version information
@@ -431,8 +431,8 @@ Each step has **Do** (the driver), **See** (what the instructor should notice) a
 
 - **Do:** In the second terminal:
 
-  ```powershell
-  curl.exe -i -X DELETE http://127.0.0.1:8000/
+  ```bash
+  curl -i -X DELETE http://127.0.0.1:8000/
   ```
 
 - **See:** `HTTP/1.0 501`, the security headers and one generic line, "The request could not be processed." No Python version and no default error page.
@@ -583,13 +583,12 @@ Steps build on earlier ones, so run the steps a step depends on first. A-08 to A
 
 | What you see | Why | Fix |
 |---|---|---|
-| The server will not start ("address already in use" or similar) | Another copy is running | Stop it with Ctrl+C in its terminal. Or run `$env:SHOP_PORT = "8001"` before starting, and use port 8001 everywhere, curl commands included. |
+| The server will not start ("address already in use" or similar) | Another copy is running | Stop it with Ctrl+C in its terminal. Or start it with `SHOP_PORT=8001 python3 app.py` and use port 8001 everywhere, curl commands included. |
 | A seeded account rejects its password | You are using the old password, or it is locked after five mistakes | Check the passwords in section 3. If it is locked, wait 15 minutes or use the unlock command in the appendix. |
 | **Access denied** when submitting an ordinary form | The page was loaded before you logged out and back in, so its CSRF token is stale | Reload the page and submit again. |
 | The admin window shows **Log in** | The session was idle for more than 30 minutes | Log in as `admin` again. |
 | The browser will not accept 0, 101 or abc | The number box's own limits | Lift the limit with DevTools (section 3). |
 | **Shop** still says "Something went wrong" after E-03 | The table is still renamed | Run the rename-back command from E-03. |
-| `curl` prints a PowerShell error | In Windows PowerShell, `curl` means something else | Type `curl.exe`. |
 | Opening Log in or Register lands on **Home** | You are signed in | Log out first. |
 | L-07 shows no rows | Times are in UTC | Use From = yesterday and To = tomorrow. |
 | The rename back in E-03 fails with "there is already another table or index with this name" | The server was restarted while the table was renamed | Stop the server, delete `data`, start it again and repeat the steps you still need. |
@@ -632,26 +631,26 @@ Optional, for questions about storage. Run in the second terminal.
 
 Password and security-answer hashes:
 
-```powershell
-C:\Apps\convert-markdown\.venv\Scripts\python.exe -c "import sqlite3;[print(*r) for r in sqlite3.connect('data/shop.db').execute('select username, sec_question, sec_answer_hash from users')]"
+```bash
+python3 -c "import sqlite3;[print(*r) for r in sqlite3.connect('data/shop.db').execute('select username, sec_question, sec_answer_hash from users')]"
 ```
 
 Password history (after A-13, `customer` has two entries):
 
-```powershell
-C:\Apps\convert-markdown\.venv\Scripts\python.exe -c "import sqlite3;[print(*r) for r in sqlite3.connect('data/shop.db').execute('select u.username, h.created_at, h.pw_hash from password_history h join users u on u.id = h.user_id order by h.id')]"
+```bash
+python3 -c "import sqlite3;[print(*r) for r in sqlite3.connect('data/shop.db').execute('select u.username, h.created_at, h.pw_hash from password_history h join users u on u.id = h.user_id order by h.id')]"
 ```
 
 Sessions (only SHA-256 hashes of the tokens):
 
-```powershell
-C:\Apps\convert-markdown\.venv\Scripts\python.exe -c "import sqlite3;[print(*r) for r in sqlite3.connect('data/shop.db').execute('select u.username, s.token_hash, s.last_seen from sessions s join users u on u.id = s.user_id')]"
+```bash
+python3 -c "import sqlite3;[print(*r) for r in sqlite3.connect('data/shop.db').execute('select u.username, s.token_hash, s.last_seen from sessions s join users u on u.id = s.user_id')]"
 ```
 
 ### Unlock a seeded account (emergency only)
 
 Use this only if `admin`, `manager` or `customer` gets locked by mistake and you cannot wait 15 minutes. It edits the database directly, outside the application, so say so if the instructor is watching. Replace `admin` with the locked account's name:
 
-```powershell
-C:\Apps\convert-markdown\.venv\Scripts\python.exe -c "import sqlite3;c=sqlite3.connect('data/shop.db');c.execute('update users set failed_count = 0, locked_until = null where username = ?', ('admin',));c.commit()"
+```bash
+python3 -c "import sqlite3;c=sqlite3.connect('data/shop.db');c.execute('update users set failed_count = 0, locked_until = null where username = ?', ('admin',));c.commit()"
 ```
